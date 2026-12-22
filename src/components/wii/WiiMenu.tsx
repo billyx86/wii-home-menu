@@ -18,7 +18,14 @@ import { CHANNEL_PAGES, PAGE_COUNT, type ChannelDef } from "./channels";
 import { ChannelModal } from "./ChannelModal";
 import { ChannelScreen } from "./ChannelScreen";
 import { ChannelTile } from "./ChannelTile";
-import { findChannelById, getSavedMenuState, persistMenuState, subscribeMenuState } from "./menuState";
+import {
+  DEFAULT_MENU_STATE,
+  findChannelById,
+  getSavedMenuState,
+  persistMenuState,
+  subscribeMenuState,
+  type OpenChannel,
+} from "./menuState";
 import { WiiClock } from "./Clock";
 import { SettingsPanel } from "./SettingsPanel";
 import { useFocusTrap } from "./focusTrap";
@@ -27,27 +34,27 @@ import { WiiPointer } from "./WiiPointer";
 const COLS = 4;
 const ROWS = 3;
 
-// Module-level memo so the three useState initializers below share one
-// localStorage read per page load.
-let savedMenu: ReturnType<typeof getSavedMenuState> | null = null;
-function initialMenuState() {
-  if (!savedMenu) savedMenu = getSavedMenuState();
-  return savedMenu;
-}
+type DeferredOpen = {
+  channel: ChannelDef;
+  mode: OpenChannel["mode"];
+};
 
 export function WiiMenu() {
-  // Restore page/focus from localStorage (#10). The stage is still invisible
-  // while `booted` is false, so the jump happens off-screen — no flash.
-  const [page, setPage] = useState(() => initialMenuState().page);
-  const [focusIndex, setFocusIndex] = useState(() => initialMenuState().focusIndex);
+  // Start with SSR-safe defaults so server markup and the initial client
+  // hydration pass always match (#38). Persisted page/focus/open state (#10)
+  // is restored in a mount effect below while the stage is still opacity-0
+  // (`booted === false`), so the jump happens off-screen — no flash.
+  const [page, setPage] = useState(DEFAULT_MENU_STATE.page);
+  const [focusIndex, setFocusIndex] = useState(DEFAULT_MENU_STATE.focusIndex);
   const [selected, setSelected] = useState<ChannelDef | null>(null);
   const [running, setRunning] = useState<ChannelDef | null>(null);
   // A channel that was open last session is re-opened only AFTER the boot
   // fade-in, so the stage is visible first.
-  const [deferredOpen, setDeferredOpen] = useState<ChannelDef | null>(() => {
-    const open = initialMenuState().open;
-    return open ? (findChannelById(open.channelId) ?? null) : null;
-  });
+  const [deferredOpen, setDeferredOpen] = useState<DeferredOpen | null>(null);
+  // Flips true once the post-hydration localStorage restore has been queued so
+  // the mount commit does not overwrite saved storage with defaults or focus
+  // slot 0 (which would clobber the restored focusIndex via onFocus).
+  const [restored, setRestored] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [sdOpen, setSdOpen] = useState(false);
   const [volume, setVolume] = useState(getWiiVolume);
@@ -67,6 +74,18 @@ export function WiiMenu() {
   useFocusTrap(sdOpen, sdRef, closeSd);
   const pageChannels = CHANNEL_PAGES[page] ?? CHANNEL_PAGES[0];
 
+  // Restore persisted page/focus/open state after hydration (#38, #10).
+  useEffect(() => {
+    const saved = getSavedMenuState();
+    setPage(saved.page);
+    setFocusIndex(saved.focusIndex);
+    if (saved.open) {
+      const ch = findChannelById(saved.open.channelId);
+      if (ch) setDeferredOpen({ channel: ch, mode: saved.open.mode });
+    }
+    setRestored(true);
+  }, []);
+
   useEffect(() => {
     const timer = window.setTimeout(() => {
       setBooted(true);
@@ -80,8 +99,8 @@ export function WiiMenu() {
   useEffect(() => {
     if (!booted || !deferredOpen) return;
     setDeferredOpen(null);
-    if (initialMenuState().open?.mode === "screen") setRunning(deferredOpen);
-    else setSelected(deferredOpen);
+    if (deferredOpen.mode === "screen") setRunning(deferredOpen.channel);
+    else setSelected(deferredOpen.channel);
   }, [booted, deferredOpen]);
 
   const openChannel = useCallback((ch: ChannelDef) => {
@@ -97,7 +116,10 @@ export function WiiMenu() {
   // Persist "where we are" (#10): page/focus plus any channel that is open
   // (info modal or running screen). Closing a channel sets `open: null`, so a
   // reload lands on the plain menu — never resurrects a closed channel.
+  // Wait for `restored` (#38) so the initial SSR-default mount pass cannot
+  // clobber persisted storage before the mount-restore commits.
   useEffect(() => {
+    if (!restored) return;
     persistMenuState({
       page,
       focusIndex,
@@ -107,7 +129,7 @@ export function WiiMenu() {
           ? { mode: "screen", channelId: running.id }
           : null,
     });
-  }, [page, focusIndex, selected, running]);
+  }, [restored, page, focusIndex, selected, running]);
 
   // Cross-tab sync (#17): navigating or opening a channel in another tab
   // writes `wii.menu` and fires a `storage` event here — adopt the new
@@ -152,14 +174,16 @@ export function WiiMenu() {
   // A11y (#9): DOM focus follows the highlighted tile while the menu is the
   // active surface (no modal/screen/settings open). Guards skip the move when
   // focus already sits on the target (e.g. after a tile click) or when the
-  // document focus is elsewhere on purpose.
+  // document focus is elsewhere on purpose. Wait for `restored` (#38) so the
+  // initial mount pass does not focus slot 0 and clobber the restored
+  // focusIndex via ChannelTile's onFocus handler.
   useEffect(() => {
-    if (selected || running || settingsOpen || sdOpen) return;
+    if (!restored || selected || running || settingsOpen || sdOpen) return;
     const tile = gridRef.current?.querySelector<HTMLButtonElement>(
       `[data-channel-id="${pageChannels[focusIndex]?.id ?? "__none__"}"]`,
     );
     if (tile && document.activeElement !== tile) tile.focus();
-  }, [page, focusIndex, selected, running, settingsOpen, sdOpen, pageChannels]);
+  }, [restored, page, focusIndex, selected, running, settingsOpen, sdOpen, pageChannels]);
 
   const startChannel = useCallback(() => {
     if (!selected || selected.kind === "empty") return;
