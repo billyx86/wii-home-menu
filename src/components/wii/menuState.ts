@@ -7,6 +7,22 @@
  * so a reload lands the user exactly where they left off, but never resurrects
  * a channel they had already closed.
  *
+ * Hydration-restore contract (#38, #40, #41):
+ * - First render (SSR and the initial client hydration pass) starts from
+ *   `DEFAULT_MENU_STATE` and never reads `localStorage` during render, keeping
+ *   server and client markup identical.
+ * - The post-hydration mount restore effect in `WiiMenu.tsx` reads
+ *   `getSavedMenuState()` while the stage is still `opacity-0`
+ *   (`booted === false`), so jumping to the saved page and focused slot happens
+ *   off-screen with no flash.
+ * - A `restored` flag in `WiiMenu.tsx` gates both the persistence write-through
+ *   effect and the focus-follow effect until that restore commits, so the
+ *   initial default mount cannot clobber saved storage or focus slot 0 (which
+ *   would overwrite the restored slot via `onFocus`).
+ * - Page and focus restore immediately while the stage is hidden; re-opening a
+ *   persisted open channel (`open !== null`) is deferred until after the 400 ms
+ *   boot fade-in (`booted === true`) so the stage appears first.
+ *
  * Audio volume/mute persist in `audio.ts`; this is the menu-position twin.
  *
  * Everything here is a pure function of an explicit storage object so the
