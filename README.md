@@ -52,6 +52,26 @@ flow through `WiiMenu`'s handlers, so one slider step is exactly one
 `src/components/wii/audio.test.ts` and the write-count check in
 `e2e/settings-panel.spec.ts` (issue #26).
 
+### Hydration-safe menu restore
+
+On a reload, `WiiMenu` initializes `page`, `focusIndex`, and any open channel
+to **SSR-safe defaults** (`DEFAULT_MENU_STATE`: page 0, slot 0, nothing open)
+so server markup and the client's first hydration pass always match. Persisted
+state in `localStorage` (`wii.menu`) is then restored in a post-hydration mount
+effect queued while the stage is still hidden at `opacity-0` (`booted === false`),
+so jumping to the saved page and tile happens completely off-screen with no
+visual flash. A `restored` flag gates both the persistence write-through effect
+and the focus-follow effect until that restore commits, preventing the initial
+default mount from clobbering saved storage or focusing slot 0 (which would
+overwrite the restored slot via `onFocus`). If a channel modal or running
+screen was open last session, page and focus restore immediately while hidden,
+whereas re-opening the channel itself is deferred until **after** the 400 ms
+boot fade-in (`booted === true`) so the stage appears first. Covered by the
+SSR/first-render identity checks in `src/components/wii/WiiMenu.test.ts`
+(issue #38), the off-screen restore check in `e2e/hydration-restore.spec.ts`
+(issue #40), and the reload persistence specs in `e2e/wii-menu.spec.ts`
+(issue #10; documented in #41).
+
 ## Screenshots
 
 ### Channel open
