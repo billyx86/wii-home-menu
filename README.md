@@ -72,6 +72,11 @@ SSR/first-render identity checks in `src/components/wii/WiiMenu.test.ts`
 (issue #40), and the reload persistence specs in `e2e/wii-menu.spec.ts`
 (issue #10; documented in #41).
 
+The ~400 ms boot timer and CSS opacity transition form the boot-visibility
+contract: `e2e/boot-budget.spec.ts` (issue #43) pins that a clean load starts
+hidden at `opacity-0` and flips the stage to `opacity-100` within 5000 ms on
+the dev-server suite, acting as a gross-regression guard.
+
 ## Screenshots
 
 ### Channel open
