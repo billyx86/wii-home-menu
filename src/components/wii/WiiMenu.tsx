@@ -86,6 +86,8 @@ export function WiiMenu() {
     setRestored(true);
   }, []);
 
+  // 400 ms boot fade-in timer: reveals the stage after post-hydration restore.
+  // See README.md — Hydration-safe menu restore contract
   useEffect(() => {
     const timer = window.setTimeout(() => {
       setBooted(true);
