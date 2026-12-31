@@ -14,6 +14,8 @@ import { MENU_STORAGE_KEY } from "./menuState";
  * page/focus/open state (#10). Both passes must emit identical markup so
  * React hydrates cleanly, with persisted state applied in a post-hydration
  * mount effect.
+ *
+ * See README.md — Hydration-safe menu restore contract
  */
 function stubWindowWithMenuStorage(serialized: string | null): void {
   const storage = {
