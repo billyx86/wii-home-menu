@@ -21,6 +21,8 @@ import { expect, test } from "playwright/test";
  * attribute (`data-channel-id`, `data-focused`) — never translatable UI copy.
  *
  * The dev server is managed by `webServer` in playwright.config.ts.
+ *
+ * See README.md — Hydration-safe menu restore contract
  */
 
 const TILE = '[data-testid="wii-tile"]';
